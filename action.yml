@@ -1,0 +1,244 @@
+name: 'Release Changelog Manager'
+description: 'Updates GitHub releases with CHANGELOG.md content and manages changelog lifecycle'
+author: 'Benjamin Sommerfeld'
+
+branding:
+  icon: 'file-text'
+  color: 'blue'
+
+inputs:
+  github-token:
+    description: 'GitHub token for API access'
+    required: true
+    default: ${{ github.token }}
+
+  changelog-file:
+    description: 'Path to the changelog file'
+    required: false
+    default: 'CHANGELOG.md'
+
+  changelog-template:
+    description: 'Template content for resetting the changelog'
+    required: false
+    default: |
+      ## Changelog
+
+      ### Added
+
+      ### Changed
+
+      ### Fixed
+
+      ### Removed
+
+  attach-changelog:
+    description: 'Attach CHANGELOG.md as release asset'
+    required: false
+    default: 'true'
+
+  reset-changelog:
+    description: 'Reset changelog after release'
+    required: false
+    default: 'true'
+
+  target-branch:
+    description: 'Branch to commit changelog reset (defaults to default branch)'
+    required: false
+    default: ${{ github.event.repository.default_branch }}
+
+  prepend-text:
+    description: 'Text to prepend to changelog in release notes'
+    required: false
+    default: ''
+
+  append-text:
+    description: 'Text to append to changelog in release notes'
+    required: false
+    default: ''
+
+  wait-for-release:
+    description: 'Wait time in seconds for release to be available via API'
+    required: false
+    default: '10'
+
+  fallback-message:
+    description: 'Fallback message if changelog is not found or empty'
+    required: false
+    default: '*No changelog available for this release.*'
+
+outputs:
+  release-url:
+    description: 'URL of the created/updated release'
+    value: ${{ steps.manage-release.outputs.release-url }}
+
+  release-id:
+    description: 'ID of the created/updated release'
+    value: ${{ steps.manage-release.outputs.release-id }}
+
+  changelog-content:
+    description: 'Content of the changelog that was used'
+    value: ${{ steps.read-changelog.outputs.changelog-content }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Read Changelog Content
+      id: read-changelog
+      shell: bash
+      run: |
+        CHANGELOG_FILE="${{ inputs.changelog-file }}"
+        FALLBACK_MESSAGE="${{ inputs.fallback-message }}"
+
+        if [ -f "${CHANGELOG_FILE}" ]; then
+          CHANGELOG_CONTENT=$(cat "${CHANGELOG_FILE}")
+          if [ -z "$(echo -e "${CHANGELOG_CONTENT}" | tr -d '[:space:]')" ]; then
+            echo "Warning: ${CHANGELOG_FILE} is empty. Using fallback message."
+            CHANGELOG_CONTENT="${FALLBACK_MESSAGE}"
+          else
+            echo "${CHANGELOG_FILE} successfully read."
+          fi
+        else
+          echo "Warning: ${CHANGELOG_FILE} not found. Using fallback message."
+          CHANGELOG_CONTENT="${FALLBACK_MESSAGE}"
+        fi
+
+        # Escape for multiline string
+        CHANGELOG_CONTENT="${CHANGELOG_CONTENT//'%'/'%25'}"
+        CHANGELOG_CONTENT="${CHANGELOG_CONTENT//$'\n'/'%0A'}"
+        CHANGELOG_CONTENT="${CHANGELOG_CONTENT//$'\r'/'%0D'}"
+        echo "changelog-content=${CHANGELOG_CONTENT}" >> $GITHUB_OUTPUT
+
+        echo "--- Changelog Content ---"
+        cat "${CHANGELOG_FILE}" 2>/dev/null || echo "${FALLBACK_MESSAGE}"
+        echo "-------------------------"
+
+    - name: Update GitHub Release with Changelog
+      id: manage-release
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        TAG_NAME: ${{ github.ref_name }}
+        CHANGELOG_ENCODED: ${{ steps.read-changelog.outputs.changelog-content }}
+        PREPEND_TEXT: ${{ inputs.prepend-text }}
+        APPEND_TEXT: ${{ inputs.append-text }}
+      run: |
+        # Decode changelog content
+        DECODED_CHANGELOG=$(echo "${CHANGELOG_ENCODED}" | sed 's/%25/%/g; s/%0A/\n/g; s/%0D/\r/g')
+
+        # Build release notes
+        {
+          if [ -n "${PREPEND_TEXT}" ]; then
+            echo -e "${PREPEND_TEXT}"
+            echo ""
+          fi
+
+          echo -e "${DECODED_CHANGELOG}"
+
+          if [ -n "${APPEND_TEXT}" ]; then
+            echo ""
+            echo -e "${APPEND_TEXT}"
+          fi
+        } > release_notes.md
+
+        echo "--- Combined Release Notes ---"
+        cat release_notes.md
+        echo "-------------------------------"
+
+        # Update existing release
+        echo "Updating release ${TAG_NAME} with changelog..."
+        gh release edit "${TAG_NAME}" --notes-file release_notes.md
+
+        # Get release info
+        RELEASE_URL=$(gh release view "${TAG_NAME}" --json url -q .url)
+        RELEASE_ID=$(gh release view "${TAG_NAME}" --json id -q .id)
+
+        echo "release-url=${RELEASE_URL}" >> $GITHUB_OUTPUT
+        echo "release-id=${RELEASE_ID}" >> $GITHUB_OUTPUT
+        echo "Release ${TAG_NAME} updated successfully."
+
+    - name: Wait for Release Availability
+      shell: bash
+      run: |
+        WAIT_TIME="${{ inputs.wait-for-release }}"
+        if [ "${WAIT_TIME}" -gt 0 ]; then
+          echo "Waiting ${WAIT_TIME} seconds for release to be fully available via API..."
+          sleep "${WAIT_TIME}"
+        fi
+
+    - name: Attach Changelog as Release Asset
+      if: inputs.attach-changelog == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        TAG_NAME: ${{ github.ref_name }}
+        CHANGELOG_FILE: ${{ inputs.changelog-file }}
+      run: |
+        if [ -f "${CHANGELOG_FILE}" ]; then
+          echo "Attaching ${CHANGELOG_FILE} to release ${TAG_NAME}..."
+          gh release upload "${TAG_NAME}" "${CHANGELOG_FILE}" --clobber
+          echo "${CHANGELOG_FILE} attached successfully."
+        else
+          echo "Warning: ${CHANGELOG_FILE} not found. Cannot attach as asset."
+        fi
+
+    - name: Reset Changelog for Next Release
+      if: inputs.reset-changelog == 'true'
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        CHANGELOG_FILE: ${{ inputs.changelog-file }}
+        CHANGELOG_TEMPLATE: ${{ inputs.changelog-template }}
+        TARGET_BRANCH: ${{ inputs.target-branch }}
+      run: |
+        git config user.name "GitHub Actions Bot"
+        git config user.email "github-actions[bot]@users.noreply.github.com"
+
+        # Determine target branch
+        if [ -z "${TARGET_BRANCH}" ]; then
+          echo "Warning: Target branch not specified. Using 'main' as fallback."
+          TARGET_BRANCH="main"
+        fi
+        echo "Target branch for changelog reset: ${TARGET_BRANCH}"
+
+        # Handle detached HEAD state
+        CURRENT_GIT_STATE=$(git rev-parse --abbrev-ref HEAD)
+        if [[ "${CURRENT_GIT_STATE}" == "HEAD" ]]; then
+          echo "In detached HEAD state. Checking out branch ${TARGET_BRANCH}..."
+          if ! git show-ref --verify --quiet "refs/heads/${TARGET_BRANCH}"; then
+            echo "Local branch ${TARGET_BRANCH} does not exist. Fetching from remote..."
+            git fetch origin "${TARGET_BRANCH}:${TARGET_BRANCH}" || {
+              echo "Error: Failed to fetch origin/${TARGET_BRANCH}"
+              exit 1
+            }
+          fi
+          git checkout "${TARGET_BRANCH}"
+        elif [[ "${CURRENT_GIT_STATE}" != "${TARGET_BRANCH}" ]]; then
+          echo "Switching from ${CURRENT_GIT_STATE} to ${TARGET_BRANCH}..."
+          git checkout "${TARGET_BRANCH}"
+        fi
+
+        # Update local branch
+        echo "Updating local branch ${TARGET_BRANCH}..."
+        git pull origin "${TARGET_BRANCH}" --ff-only
+
+        # Reset or create changelog
+        if [ -f "${CHANGELOG_FILE}" ]; then
+          echo "${CHANGELOG_FILE} exists. Resetting with template for next release."
+        else
+          echo "${CHANGELOG_FILE} does not exist. Creating with template."
+        fi
+
+        echo -e "${CHANGELOG_TEMPLATE}" > "${CHANGELOG_FILE}"
+
+        git add "${CHANGELOG_FILE}"
+        if ! git diff --staged --quiet; then
+          if [ -f "${CHANGELOG_FILE}" ]; then
+            git commit -m "chore: reset ${CHANGELOG_FILE} for next release [skip ci]"
+          else
+            git commit -m "chore: create ${CHANGELOG_FILE} [skip ci]"
+          fi
+          git push origin "${TARGET_BRANCH}"
+          echo "${CHANGELOG_FILE} updated and pushed to ${TARGET_BRANCH}."
+        else
+          echo "${CHANGELOG_FILE} was not changed (already in template state)."
+        fi

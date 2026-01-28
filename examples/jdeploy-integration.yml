@@ -1,0 +1,74 @@
+# Example: jDeploy Integration with Changelog Management
+# Copy this file to .github/workflows/release.yml in your repository
+
+name: Release CI - jDeploy + Changelog
+
+on:
+  push:
+    tags:
+      - '*'
+
+permissions:
+  contents: write
+
+jobs:
+  build_and_release:
+    name: Build, jDeploy Release, and Update with Changelog
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          java-version: '24'
+          distribution: 'temurin'
+          cache: maven
+
+      - name: Build with Maven
+        run: mvn -B clean package --file pom.xml
+
+      - name: Prepare artifacts for jDeploy
+        run: |
+          mkdir -p target
+          cp client/target/your-app.jar target/your-app.jar
+
+      - name: Build App Installer Bundles (jDeploy)
+        id: jdeploy_release
+        uses: shannah/jdeploy@master
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Get jDeploy Release Notes
+        id: jdeploy_notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "Fetching jDeploy release notes..."
+          JDEPLOY_BODY=$(gh release view "${{ github.ref_name }}" --json body -q .body || echo "*jDeploy artifacts and installers have been added to this release.*")
+
+          # Escape for output
+          JDEPLOY_BODY="${JDEPLOY_BODY//'%'/'%25'}"
+          JDEPLOY_BODY="${JDEPLOY_BODY//$'\n'/'%0A'}"
+          JDEPLOY_BODY="${JDEPLOY_BODY//$'\r'/'%0D'}"
+          echo "jdeploy-notes=${JDEPLOY_BODY}" >> $GITHUB_OUTPUT
+
+      - name: Update Release with Changelog and jDeploy Info
+        uses: bsommerfeld/release-changelog@v1
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          wait-for-release: 20
+          append-text: |
+            ---
+
+            **App Installers:**
+
+            ${{ steps.jdeploy_notes.outputs.jdeploy-notes }}
+
+            ---
+
+            **NOTE:** When auto-updates are activated, the application will update automatically at startup.

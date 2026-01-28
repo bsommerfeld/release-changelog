@@ -1,0 +1,26 @@
+# Example: Basic Release Workflow
+# Copy this file to .github/workflows/release.yml in your repository
+
+name: Release
+
+on:
+  push:
+    tags:
+      - '*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Update Release with Changelog
+        uses: bsommerfeld/release-changelog@v1
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}

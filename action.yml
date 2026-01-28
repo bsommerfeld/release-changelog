@@ -102,11 +102,10 @@ runs:
           CHANGELOG_CONTENT="${FALLBACK_MESSAGE}"
         fi
 
-        # Escape for multiline string
-        CHANGELOG_CONTENT="${CHANGELOG_CONTENT//'%'/'%25'}"
-        CHANGELOG_CONTENT="${CHANGELOG_CONTENT//$'\n'/'%0A'}"
-        CHANGELOG_CONTENT="${CHANGELOG_CONTENT//$'\r'/'%0D'}"
-        echo "changelog-content=${CHANGELOG_CONTENT}" >> $GITHUB_OUTPUT
+        # Use EOF delimiter for multiline content
+        echo "changelog-content<<EOF" >> $GITHUB_OUTPUT
+        echo "${CHANGELOG_CONTENT}" >> $GITHUB_OUTPUT
+        echo "EOF" >> $GITHUB_OUTPUT
 
         echo "--- Changelog Content ---"
         cat "${CHANGELOG_FILE}" 2>/dev/null || echo "${FALLBACK_MESSAGE}"
@@ -122,19 +121,14 @@ runs:
         PREPEND_TEXT: ${{ inputs.prepend-text }}
         APPEND_TEXT: ${{ inputs.append-text }}
       run: |
-        # Decode changelog content - replace %0A with actual newlines
-        DECODED_CHANGELOG="${CHANGELOG_ENCODED//%0D/}"
-        DECODED_CHANGELOG="${DECODED_CHANGELOG//%0A/$'\n'}"
-        DECODED_CHANGELOG="${DECODED_CHANGELOG//%25/%}"
-
-        # Build release notes
+        # Build release notes (no decoding needed - multiline delimiter used)
         {
           if [ -n "${PREPEND_TEXT}" ]; then
             echo "${PREPEND_TEXT}"
             echo ""
           fi
 
-          echo "${DECODED_CHANGELOG}"
+          echo "${CHANGELOG_ENCODED}"
 
           if [ -n "${APPEND_TEXT}" ]; then
             echo ""

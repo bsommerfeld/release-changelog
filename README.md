@@ -37,7 +37,7 @@ jobs:
           fetch-depth: 0
 
       - name: Update Release with Changelog
-        uses: bsommerfeld/release-changelog@v0.2
+        uses: bsommerfeld/release-changelog@v0.1
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 ```
@@ -65,7 +65,7 @@ jobs:
           fetch-depth: 0
 
       - name: Update Release with Changelog
-        uses: bsommerfeld/release-changelog@v0.2
+        uses: bsommerfeld/release-changelog@v0.1
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           changelog-file: 'CHANGELOG.md'
@@ -115,7 +115,7 @@ jobs:
         run: mvn clean install
 
       - name: Update Release with Build Status
-        uses: bsommerfeld/release-changelog@v0.2
+        uses: bsommerfeld/release-changelog@v0.1
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           prepend-text: |
@@ -126,7 +126,7 @@ jobs:
 
 ```yaml
 - name: Update Release with Changelog
-  uses: bsommerfeld/release-changelog@0.2
+  uses: bsommerfeld/release-changelog@v0.1
   with:
     github-token: ${{ secrets.GITHUB_TOKEN }}
 ```

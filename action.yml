@@ -122,21 +122,23 @@ runs:
         PREPEND_TEXT: ${{ inputs.prepend-text }}
         APPEND_TEXT: ${{ inputs.append-text }}
       run: |
-        # Decode changelog content
-        DECODED_CHANGELOG=$(printf '%b' "${CHANGELOG_ENCODED}" | sed 's/%25/%/g; s/%0A/\\n/g; s/%0D//g')
+        # Decode changelog content - replace %0A with actual newlines
+        DECODED_CHANGELOG="${CHANGELOG_ENCODED//%0D/}"
+        DECODED_CHANGELOG="${DECODED_CHANGELOG//%0A/$'\n'}"
+        DECODED_CHANGELOG="${DECODED_CHANGELOG//%25/%}"
 
         # Build release notes
         {
           if [ -n "${PREPEND_TEXT}" ]; then
-            echo -e "${PREPEND_TEXT}"
+            echo "${PREPEND_TEXT}"
             echo ""
           fi
 
-          echo -e "${DECODED_CHANGELOG}"
+          echo "${DECODED_CHANGELOG}"
 
           if [ -n "${APPEND_TEXT}" ]; then
             echo ""
-            echo -e "${APPEND_TEXT}"
+            echo "${APPEND_TEXT}"
           fi
         } > release_notes.md
 
